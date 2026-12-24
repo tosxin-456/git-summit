@@ -6,7 +6,7 @@ Your GitHub year is a mountain. Climb it.
 
 ![A climber leaping between blocks numbered with commit counts, up a snowy ridge](public/og.jpg)
 
-Type a GitHub username. Every week is a leap, and only the days with commits hold your weight. You have three ropes: miss a landing and one catches you, miss with none left and you fall. Land on other climbers to steal theirs. Your busiest month is a storm.
+Type a GitHub username. Your contribution graph appears, a line traces a route through it, and it lifts into the mountain. Every week is a leap, and only the days with commits hold your weight. You have three ropes: miss a landing and one catches you, miss with none left and you fall. Land on other climbers to steal theirs. Your busiest month is a storm.
 
 ## Run it
 

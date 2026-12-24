@@ -1,6 +1,6 @@
 import { buildLevel, newClimb, step, autopilot, STEP, GAP, RISE } from './game.js';
 import { madeUpYear } from './year.js';
-import { createWorld } from './world.js';
+import { createWorld, FLAT } from './world.js';
 import { logo, graph, picture, monthOf, GREENS, ORANGE } from './draw.js';
 import { loadFlags, saveFlag, flagLink, flagFromLink, better, SAMPLES } from './flags.js';
 import { play, wake, toggleMute, wind } from './sound.js';
@@ -24,7 +24,20 @@ function start() {
   flags = [...loadFlags(), ...(fake ? SAMPLES : [])];
   $('storm').textContent = level.storm ? `Storm ahead: ${monthOf(level.storm.month)}, your busiest month` : '';
   shown = -1; show(); hud(); ropes(); $('pop').classList.remove('go');
-  opening = calm.matches || skipOpening ? 1 : 0; setPhase(opening < 1 ? 'intro' : 'climb');
+  opening = calm.matches || skipOpening ? 1 : 0; rumbled = false; if (opening < 1) sheet(); setPhase(opening < 1 ? 'intro' : 'climb');
+}
+
+// The words around the flat graph in the opening; the graph itself is the 3D scene seen from straight above.
+let rumbled = false;
+function sheet() {
+  const n = level.n, all = year.reduce((a, d) => a + d.count, 0), day = d => `${monthOf(d).slice(0, 3)} ${Number(d.slice(8))}, ${d.slice(0, 4)}`;
+  $('opening').style.setProperty('--n', n); $('opening').classList.remove('gone');
+  $('who').textContent = fake ? 'A made-up year' : '@' + name; $('total').textContent = `${all.toLocaleString('en')} contributions`;
+  $('span').textContent = `${day(year[0].date)} to ${day(year.at(-1).date)}`; $('climbs').textContent = `${n} weeks, ${(n + 1) * RISE} m to climb`;
+  let was = '', last = -9; $('months').replaceChildren(...level.weeks.flatMap((w, i) => {
+    const m = w.at(-1).date.slice(0, 7); if (m === was) return []; was = m; if (i - last < 3 || i > n - 2) return []; last = i;
+    const e = document.createElement('span'); e.textContent = monthOf(m).slice(0, 3); e.style.left = i / n * 100 + '%'; return [e];
+  }));
 }
 
 async function load(user) {
@@ -131,7 +144,7 @@ function ending(dt) {
 function update(dt) {
   t += dt; frameDt = dt;
   if (phase === 'paused') { wind(0); return; }
-  if (phase === 'intro') { opening += dt / 7; if (opening >= 1) begin(); return; }
+  if (phase === 'intro') { opening += dt / 9.5; if (opening > FLAT && !rumbled) { rumbled = true; $('opening').classList.add('gone'); play.rise(); } if (opening >= 1) begin(); return; }
   const live = phase === 'climb';
   // The busiest month is a storm. It is weather, not a trap: nothing about the climb changes.
   const q = level.storm, row = (end ? end.d : s.d) / GAP, inside = q && row > q.from - 3 && row < q.to + 1;

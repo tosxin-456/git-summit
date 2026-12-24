@@ -86,6 +86,9 @@ function banner(name, color, size) {
   return { group: g, cloth, length: L, fly(t) { for (let i = 0; i < p.count; i++) { const x = base[i * 3], k = x / L; p.setY(i, base[i * 3 + 1] + Math.sin(t * 5 - x * 1.7) * 0.09 * k); p.setZ(i, Math.sin(t * 6.5 - x * 2) * 0.25 * k); } p.needsUpdate = true; } };
 }
 
+/** The share of the opening spent on the flat graph, before it lifts into the mountain. */
+export const FLAT = 0.36;
+
 export function createWorld(cv) {
   const gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
   gl.shadowMap.enabled = true; gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.32;
@@ -109,20 +112,21 @@ export function createWorld(cv) {
   grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.repeat.set(46, 100); 
   const tile = new THREE.CanvasTexture(grain.image); tile.wrapS = tile.wrapT = THREE.RepeatWrapping; tile.anisotropy = 2;
   /** Snow settles on gentle ground, rock shows where it is steep. Noise at three sizes keeps the edge crisp up close and far off. */
+  const grown = { value: 1 }; // 0 while the land is still flat; slopes only show rock once they have risen
   const alpine = (scale, steep, relief) => {
     const m = new THREE.MeshLambertMaterial();
     m.onBeforeCompile = sh => {
-      sh.uniforms.uN = { value: tile };
+      sh.uniforms.uN = { value: tile }; sh.uniforms.uGrown = grown;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; varying vec3 vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position; vUp = normal;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vP; varying vec3 vUp; uniform sampler2D uN; float gSnow;
+        varying vec3 vP; varying vec3 vUp; uniform sampler2D uN; uniform float uGrown; float gSnow;
         float tex(vec2 p){ return texture2D(uN, p).r; }
         float crag(vec3 p){ return tex(p.xz + p.y * vec2(.53, .81)); } // height slides the lookup, so cliffs do not smear`)
         .replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 up = normalize(vUp), q = vP / ${scale.toFixed(1)};
+        vec3 up = normalize(vUp * vec3(uGrown, 1., uGrown)), q = vP / ${scale.toFixed(1)};
         float big = crag(q), mid = crag(q * 4.3), fine = crag(q * 17.);
         float rough = big * .5 + mid * .32 + fine * .18;
-        gSnow = smoothstep(-.035, .045, up.y - ${steep.toFixed(2)} + (rough - .47) * .95);
+        gSnow = smoothstep(-.035, .045, up.y - ${steep.toFixed(2)} + (rough - .47) * .95 * uGrown);
         float strata = .5 + .5 * sin(vP.y / ${(scale * 0.045).toFixed(2)} + mid * 9.);
         vec3 rock = mix(vec3(.075, .085, .12), vec3(.27, .27, .31), clamp(strata * .45 + (fine - .3) * 1.2, 0., 1.));
         diffuseColor.rgb = mix(rock, vec3(.93, .96, 1.) * (.93 + (mid - .47) * .22), gSnow);`)
@@ -187,6 +191,36 @@ export function createWorld(cv) {
   const dim = GREENS.map(g => new THREE.MeshLambertMaterial({ color: col(g).lerp(col('#6f86a0'), 0.45) }));
   const lump = new THREE.SphereGeometry(1, 14, 8), keep = new Set([coilGeo, coilMat, box, lump, ground, far, iceMat, white, ...dim]);
 
+  // The opening starts as the graph itself: one tile a day on a dark page, then every tile travels to its place on the ridge.
+  const page = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: INK, transparent: true, depthWrite: false, toneMapped: false, fog: false })); page.position.y = 0.5; page.renderOrder = 5; page.visible = false; scene.add(page);
+  const tiles = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial(), 400), trail = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({ color: ORANGE, toneMapped: false, fog: false }), 60);
+  tiles.castShadow = tiles.receiveShadow = true; tiles.frustumCulled = trail.frustumCulled = false; tiles.visible = trail.visible = false; scene.add(tiles, trail);
+  let days = [], route = [];
+  function layGraph() {
+    days = level.weeks.flatMap((w, i) => w.map(d => { const p = level.rows[i + 1].find(q => q.date === d.date && !q.ghost); return { row: i + 1, col: d.col, size: p ? p.half * 2 : 0, level: d.level }; })).slice(0, 400);
+    days.forEach((d, i) => tiles.setColorAt(i, tmp.set(d.level ? GREENS[d.level] : '#3a3c66'))); if (tiles.instanceColor) tiles.instanceColor.needsUpdate = true; tiles.count = days.length;
+    // The line to trace: each week, the nearest day that holds.
+    route = [{ row: 0, col: 3 }]; for (const r of level.rows.slice(1)) { const days = r.filter(p => !p.ghost), at = route.at(-1); if (days.length) route.push(days.reduce((a, p) => Math.abs(p.col - at.col) < Math.abs(a.col - at.col) ? p : a)); }
+    route.push({ row: level.n + 1, col: 3 }); trail.count = Math.min(60, route.length - 1);
+  }
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), topQ = new THREE.Quaternion(), pathQ = new THREE.Quaternion();
+  /** a runs 0..1 over the flat graph, b 0..1 over the change into a mountain. */
+  function graphToRidge(a, b, rise, Z) {
+    const n = level.n; page.visible = b < 0.15; page.material.opacity = 1 - smooth(0, 0.15, b); tiles.visible = true; trail.visible = b < 0.62;
+    const move = row => smooth(0.08 + 0.26 * row / n, 0.32 + 0.26 * row / n, b);
+    days.forEach((d, i) => {
+      const m = move(d.row), pop = smooth(0.3 * d.row / n, 0.12 + 0.3 * d.row / n, a), done = solid(d.row, b, Z), size = done ? 0 : lerp(9.4 * pop, d.size, m), tall = lerp(2.5, d.size * 0.82, m);
+      o.rotation.set(0, 0, 0); o.position.set(lerp((d.col - 3) * GAP, colX(d.col), m), d.row * RISE * rise + lerp(1.4, -tall / 2, m) + Math.sin(m * Math.PI) * 9, -d.row * GAP); o.scale.set(size, size ? tall : 0, size); o.updateMatrix(); tiles.setMatrixAt(i, o.matrix);
+    }); tiles.instanceMatrix.needsUpdate = true; if (!trail.visible) return;
+    const drawn = smooth(0.34, 0.95, a) * (route.length - 1), spot = (v, r) => { const m = move(r.row); return v.set(lerp((r.col - 3) * GAP, colX(r.col), m), r.row * RISE * rise + 4 + Math.sin(m * Math.PI) * 9, -r.row * GAP); };
+    for (let i = 0; i < trail.count; i++) {
+      const k = clamp(drawn - i), thick = 2.4 * (1 - smooth(0.3, 0.6, b)); spot(A, route[i]); spot(B, route[i + 1]); B.lerpVectors(A, B, k);
+      o.position.lerpVectors(A, B, 0.5); o.scale.set(thick, thick * 0.5, k ? A.distanceTo(B) + thick * 0.7 : 0); if (k) o.lookAt(B); o.updateMatrix(); trail.setMatrixAt(i, o.matrix);
+    } trail.instanceMatrix.needsUpdate = true;
+  }
+  // Tiles near the climber hand over to the real blocks, numbers and all; the far end of the year stays as tiles.
+  const solid = (row, b, Z) => b > 0.6 + 0.12 * row / level.n && Z + row * GAP < 290;
+
   let build, ridge, level, L = 1, blocks = [], signs = [], friends = [], own, eye = new THREE.Vector3(0, 6, 12), look = new THREE.Vector3(), bank = 0, turn = 0, wide = 0, lift = 0, snap = true;
   const topY = () => (level.n + 1) * RISE;
   function land(x, z) { // height of your ridge
@@ -250,17 +284,20 @@ export function createWorld(cv) {
     });
     own = banner(name, ORANGE, 1.1); own.group.visible = false; build.add(own.group);
     // Send every texture and shader to the graphics card now, not mid-leap.
-    scene.traverse(q => { if (q.material?.map) gl.initTexture(q.material.map); }); gl.compile(scene, cam);
+    layGraph(); tiles.visible = trail.visible = page.visible = true;
+    scene.traverse(q => { if (q.material?.map) gl.initTexture(q.material.map); }); gl.compile(scene, cam); tiles.visible = trail.visible = page.visible = false;
   }
 
-  // x, height (share of summit, plus metres), distance (share of the year, plus metres), then the same for where it looks
-  const PATH = [[-150, 1, 45, 1.12, 0, 0, 1, -6, 1, 0], [-70, 1, 26, 0.98, 0, 0, 0.9, 0, 0.86, 0], [52, 0.62, 17, 0.6, 0, 0, 0.48, 3, 0.46, 0], [-30, 0.24, 11, 0.22, 0, 0, 0.09, 3, 0.06, 0], [0]];
+  // After the flat graph: x, height (share of summit, plus metres), distance (share of the year, plus metres), then the same for where it looks.
+  // It comes down on the side the graph was facing, so the year still runs left to right as it lifts, then swings in behind the climber.
+  const PATH = [null, [300, 0.62, 150, 0.4, 0, 0, 0.4, 0, 0.5, 0], [150, 0.3, 62, 0.02, 0, 0, 0.42, 0, 0.42, 0], [0]];
   const dayA = col('#2f78cf'), dawnA = col('#4a78bd'), dayB = col('#c9dff2'), dawnB = col('#f0cdbd'), gloomA = col('#141b30'), gloomB = col('#4a5670'), o = new THREE.Object3D(), want = new THREE.Vector3(), aim = new THREE.Vector3();
   function render(v) {
     const { w, h, dpr, dt, t, s, end, home, sparks, storm, calm, intro } = v;
     gl.setPixelRatio(dpr); gl.setSize(w, h, false);
-    const at = end ?? s, tall = w / h < 0.8, X = at.x, jog = intro == null ? 0 : 1 - smooth(0.5, 1, intro) , Z = -at.d + jog * 17, Y = intro == null ? at.y : land(0, Z) + 0.05, p = clamp(at.d / L);
+    const at = end ?? s, tall = w / h < 0.8, X = at.x, flat = intro == null ? 1 : clamp(intro / FLAT), b = intro == null ? 1 : clamp((intro - FLAT) / (1 - FLAT)), rise = Math.max(0.001, smooth(0.12, 0.6, b)), jog = 1 - smooth(0.6, 1, b), Z = -at.d + jog * 17, Y = intro == null ? at.y : land(0, Z) * rise + 0.05, p = clamp(at.d / L);
     now = { x: X, y: Y, z: Z };
+    ridge.mesh.scale.y = range.scale.y = build.scale.y = grown.value = rise; build.visible = b > 0.14; graphToRidge(flat, b, rise, Z);
 
     // Behind and above the climber, looking up the ridge; at the end it swings round to their face.
     const mid = s.phase === 'air' && !end ? lerp(s.from, s.to, s.u) * RISE : end ? Y : s.phase === 'rest' ? s.row * RISE : Math.max(Y, (s.to - 1) * RISE);
@@ -273,29 +310,34 @@ export function createWorld(cv) {
     if (snap) { eye.copy(want); look.copy(aim); snap = false; }
     const k = ease(dt, 9); eye.x += (want.x - eye.x) * k; eye.y += (want.y - eye.y) * ease(dt, 7); eye.z += (want.z - eye.z) * ease(dt, 13); look.x += (aim.x - look.x) * k; look.y += (aim.y - look.y) * ease(dt, 7); look.z += (aim.z - look.z) * ease(dt, 13);
     if (intro != null) {
-      // Opening: from beyond the summit, down the whole year, round to the climber's shoulder.
-      const e = smooth(0, 1, intro), n = PATH.length - 1, f = Math.min(n - 1e-6, e * n), i = Math.floor(f), g = f - i, P = j => PATH[clamp(j, 0, n)];
-      const top = topY(), spot = q => q === PATH[n] ? [want.x, want.y, want.z, aim.x, aim.y, aim.z] : [q[0], q[1] * top + q[2], -q[3] * L + q[4], q[5], q[6] * top + q[7], -q[8] * L + q[9]];
-      const [A, B, C, D] = [P(i - 1), P(i), P(i + 1), P(i + 2)].map(spot), at3 = B.map((b, j) => 0.5 * (2 * b + (C[j] - A[j]) * g + (2 * A[j] - 5 * b + 4 * C[j] - D[j]) * g * g + (3 * b - A[j] - 3 * C[j] + D[j]) * g ** 3));
-      eye.set(at3[0], Math.max(at3[1], land(at3[0], at3[2]) + 3), at3[2]); look.set(at3[3], at3[4], at3[5]);
+      // Opening: straight above the graph, then down the side of the rising ridge, round to the climber's shoulder.
+      const wide = level.n * GAP * 1.12 / 2, high = wide / Math.tan((tall ? 36 : 31) * Math.PI / 180) / (w / h), zc = -(level.n + 1) / 2 * GAP;
+      const e = smooth(0, 1, b), n = PATH.length - 1, f = Math.min(n - 1e-6, e * n), i = Math.floor(f), g = f - i, P = j => clamp(j, 0, n);
+      const top = topY(), spot = j => { const q = PATH[j]; return j === 0 ? [0, high, zc, 0, 0, zc] : j === n ? [want.x, want.y, want.z, aim.x, aim.y, aim.z] : [q[0] * (tall ? 1.35 : 1), q[1] * top + q[2], -q[3] * L + q[4], q[5], q[6] * top + q[7], -q[8] * L + q[9]]; };
+      const [K, S, C, D] = [P(i - 1), P(i), P(i + 1), P(i + 2)].map(spot), at3 = S.map((s, j) => 0.5 * (2 * s + (C[j] - K[j]) * g + (2 * K[j] - 5 * s + 4 * C[j] - D[j]) * g * g + (3 * s - K[j] - 3 * C[j] + D[j]) * g ** 3));
+      eye.set(at3[0], Math.max(at3[1], land(at3[0], at3[2]) * rise + 3), at3[2]); look.set(at3[3], at3[4], at3[5]);
     }
     cam.position.copy(eye);
     if (storm && !calm && !end) { cam.position.x += (Math.sin(t * 23) + Math.sin(t * 37)) * 0.035 * storm; cam.position.y += Math.sin(t * 29) * 0.035 * storm; }
-    cam.lookAt(look); bank += ((calm || end ? 0 : -(s.vx ?? 0) * 0.0022) - bank) * ease(dt, 6); cam.rotateZ(bank);
+    cam.lookAt(look);
+    if (b < 0.5) { pathQ.copy(cam.quaternion); cam.up.set(-1, 0, 0); cam.lookAt(eye.x, 0, eye.z); cam.up.set(0, 1, 0); topQ.copy(cam.quaternion); cam.quaternion.slerpQuaternions(topQ, pathQ, smooth(0, 0.5, b)); }
+    bank += ((calm || end ? 0 : -(s.vx ?? 0) * 0.0022) - bank) * ease(dt, 6); cam.rotateZ(bank);
     wide += ((!calm && s.spring && s.phase === 'air' && !end ? 1 : 0) - wide) * ease(dt, 5);
     cam.fov = (tall ? 72 : 62) + wide * 13; cam.aspect = w / h;
     // The panel covers the bottom of the screen, so slide the picture up and keep the climber clear of it.
-    lift += ((calm || end ? 0 : tall ? 0.13 : 0.19) - lift) * ease(dt, 4); cam.setViewOffset(w, h, 0, h * lift, w, h);
+    lift += ((calm || end ? 0 : tall ? 0.13 : 0.19) - lift) * ease(dt, 4); if (intro != null) lift = smooth(0.7, 1, b) * (tall ? 0.13 : 0.19); cam.setViewOffset(w, h, 0, h * lift, w, h);
 
     // Dawn at the start of the year, full day by the summit, and a storm over the busiest month.
     flash = Math.max(0, flash - dt * 2.4); bolt.visible = flash > 0.3; bolt.material.opacity = flash;
     const u = dome.material.uniforms, day = smooth(0, 0.65, p); u.a.value.lerpColors(dawnA, dayA, day).lerp(gloomA, storm); u.b.value.lerpColors(dawnB, dayB, day).lerp(gloomB, storm).lerp(SNOW, flash * 0.25); u.k.value = Math.max(day, storm);
     scene.fog.color.copy(u.b.value); scene.fog.density = lerp(0.00026, 0.0085, storm); sun.color.set('#ffd2a0').lerp(SNOW, day * 0.8); sun.intensity = lerp(2.7, 3.2, day) * (1 - storm * 0.82); hemi.intensity = lerp(1.35, 1.6, day) * (1 - storm * 0.35) + flash * 1.8;
+    snow.visible = b > 0.3; for (const m of cloudMats) { m.opacity = 0.92 * smooth(0.25, 0.55, b); m.visible = b > 0.25; }
     for (const m of cloudMats) m.color.lerpColors(tmp.set('#ffe9dc').lerp(SNOW, day), gloomB, storm);
     dome.position.copy(cam.position); sun.target.position.set(0, mid, Z - 16); sun.position.copy(sun.target.position).addScaledVector(SUN, 120);
 
+    const b0 = b;
     for (const b of blocks) {
-      const { p: q, g } = b, dist = Z + q.row * GAP; g.visible = dist > -290 && dist < 34; if (!g.visible) continue;
+      const { p: q, g } = b, dist = Z + q.row * GAP; g.visible = dist > -34 && dist < 290 && (b0 >= 1 || solid(q.row, b0, Z)); if (!g.visible) continue;
       const since = q.landed < 0 ? 9 : s.t - q.landed + (end ? end.t : 0); // landing dips the block; small days crumble after you
       const mine = end && q.row === s.spot.row, gone = q.landed >= 0 && !mine && (q.level === 1 || q.ghost) ? Math.max(0, since - 0.16) : 0;
       g.position.y = q.row * RISE - (since < 0.5 ? Math.sin(since / 0.5 * Math.PI) * 0.45 : 0) - gone * gone * 26; g.rotation.z = gone * 0.8 * (q.col % 2 ? 1 : -1); if (gone > 1.4) g.visible = false;
@@ -315,7 +357,7 @@ export function createWorld(cv) {
     for (const f of friends) { f.g.visible = Z - f.g.position.z < 260 && Z - f.g.position.z > -26 && !(s.phase === 'fall' && !s.saves && !end && Math.abs(Z - f.g.position.z) < 22); if (!f.g.visible) continue; f.who.wave(t + f.ph, 1); f.who.group.rotation.y = Math.atan2(cam.position.x - f.g.position.x, cam.position.z - f.g.position.z) + Math.PI; f.b.fly(t + f.ph); }
 
     // The climber
-    const q = ease(dt, 16); hero.group.position.set(X, Y, Z); hero.group.visible = !home || t > 0.2;
+    const q = ease(dt, 16); hero.group.position.set(X, Y, Z); hero.group.visible = (!home || t > 0.2) && b > 0.45;
     const facing = end?.pose === 'wave' ? Math.atan2(cam.position.x - X, cam.position.z - Z) + Math.PI : -(s.vx ?? 0) * 0.02;
     let gap = (facing - hero.group.rotation.y) % (Math.PI * 2); if (gap > Math.PI) gap -= Math.PI * 2; if (gap < -Math.PI) gap += Math.PI * 2; hero.group.rotation.y += gap * ease(dt, 9);
     hero.group.rotation.z += ((end ? 0 : -(s.vx ?? 0) * 0.011) - hero.group.rotation.z) * q;

@@ -30,6 +30,7 @@ export const play = {
   bounce: (combo, level) => { const f = pitch(Math.min(combo, 14)); note(f, f * (level === 4 ? 2 : 1.02), level === 4 ? 0.3 : 0.16); },
   squash: () => note(500, 120, 0.15, 'square', 0.06),
   steal: () => { note(500, 900, 0.1, 'square', 0.05); note(660, 660, 0.12, 'triangle', 0.12, 0.07); note(990, 990, 0.28, 'triangle', 0.12, 0.17); },
+  rise: () => { note(48, 130, 3.4, 'triangle', 0.16); [0, 2, 4, 5, 7].forEach((n, i) => note(pitch(n), pitch(n), 0.5, 'triangle', 0.06, 0.5 + i * 0.5)); },
   thud: () => note(110, 38, 0.3, 'triangle', 0.22),
   miss: () => note(420, 130, 0.45, 'triangle', 0.09),
   save: () => note(180, 900, 0.45, 'square', 0.05),
