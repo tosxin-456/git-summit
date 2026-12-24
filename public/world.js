@@ -187,7 +187,7 @@ export function createWorld(cv) {
   const dim = GREENS.map(g => new THREE.MeshLambertMaterial({ color: col(g).lerp(col('#6f86a0'), 0.45) }));
   const lump = new THREE.SphereGeometry(1, 14, 8), keep = new Set([coilGeo, coilMat, box, lump, ground, far, iceMat, white, ...dim]);
 
-  let build, ridge, level, L = 1, blocks = [], signs = [], friends = [], own, eye = new THREE.Vector3(0, 6, 12), look = new THREE.Vector3(), bank = 0, turn = 0, wide = 0, snap = true;
+  let build, ridge, level, L = 1, blocks = [], signs = [], friends = [], own, eye = new THREE.Vector3(0, 6, 12), look = new THREE.Vector3(), bank = 0, turn = 0, wide = 0, lift = 0, snap = true;
   const topY = () => (level.n + 1) * RISE;
   function land(x, z) { // height of your ridge
     const d = -z, end = (level.n + 1) * GAP, deep = smooth(5, 15, d) * (1 - smooth(end - 15, end - 4, d));
@@ -283,7 +283,9 @@ export function createWorld(cv) {
     if (storm && !calm && !end) { cam.position.x += (Math.sin(t * 23) + Math.sin(t * 37)) * 0.035 * storm; cam.position.y += Math.sin(t * 29) * 0.035 * storm; }
     cam.lookAt(look); bank += ((calm || end ? 0 : -(s.vx ?? 0) * 0.0022) - bank) * ease(dt, 6); cam.rotateZ(bank);
     wide += ((!calm && s.spring && s.phase === 'air' && !end ? 1 : 0) - wide) * ease(dt, 5);
-    cam.fov = (tall ? 72 : 62) + wide * 13; cam.aspect = w / h; cam.updateProjectionMatrix();
+    cam.fov = (tall ? 72 : 62) + wide * 13; cam.aspect = w / h;
+    // The panel covers the bottom of the screen, so slide the picture up and keep the climber clear of it.
+    lift += ((calm || end ? 0 : tall ? 0.13 : 0.19) - lift) * ease(dt, 4); cam.setViewOffset(w, h, 0, h * lift, w, h);
 
     // Dawn at the start of the year, full day by the summit, and a storm over the busiest month.
     flash = Math.max(0, flash - dt * 2.4); bolt.visible = flash > 0.3; bolt.material.opacity = flash;
