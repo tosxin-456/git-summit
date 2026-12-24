@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Git Summit: climb your commits</title>
+<meta name="description" content="Your GitHub year is a mountain. Climb it, plant your flag, and dare a friend to pass it.">
+<meta name="theme-color" content="#1b1c3a">
+<meta property="og:title" content="Git Summit: climb your commits">
+<meta property="og:description" content="Your GitHub year is a mountain. Climb it, steal ropes, plant your flag.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://git-summit.vercel.app/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body data-phase="home">
+<canvas id="stage" aria-label="The climb"></canvas>
+<main>
+  <section id="home">
+    <a class="star" href="https://github.com/tosxin-456/git-summit" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.500l6.600-.9z"/></svg>Star on GitHub<b></b></a>
+    <h1 aria-label="Git Summit"><canvas id="logo" aria-hidden="true"></canvas></h1>
+    <p class="tag" id="tag">Climb your commits. Plant your flag.</p>
+    <form id="form">
+      <label for="user" class="sr">GitHub username</label>
+      <input id="user" placeholder="GitHub username" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="39">
+      <button id="go">Climb</button>
+    </form>
+    <p id="msg" role="status"></p>
+    <button class="link" id="fake">Try a made-up year</button>
+    <p class="how">Steer with ← → or hold either side of the screen, and land on the green days. You have three ropes. Land on other climbers to steal theirs.</p>
+  </section>
+  <section id="opening"><button id="skip">Skip</button></section>
+  <section id="hud">
+    <button id="pause">Pause</button>
+    <div class="bar"><p><b id="month"></b><span id="week"></span><span id="ropes" role="img"></span></p><canvas id="graph" aria-hidden="true"></canvas></div>
+  </section>
+  <p id="pop" role="status"></p>
+  <p id="storm" role="status"></p>
+  <section id="paused"><h2>Paused</h2><button id="resume">Keep climbing</button><button id="mute" class="alt">Sound on</button><button class="link" id="quit">Leave the climb</button></section>
+  <section id="result">
+    <h2 id="verdict"></h2>
+    <p id="detail"></p>
+    <p id="rival"></p>
+    <div class="row"><button id="again">Climb again</button><button id="share" class="alt">Send my flag</button><button id="save" class="alt">Save picture</button></div>
+    <div class="row"><button class="link" id="other">Climb another year</button><a class="star" href="https://github.com/tosxin-456/git-summit" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.500l6.600-.9z"/></svg>Star this game<b></b></a></div>
+    <p id="shared" role="status"></p>
+  </section>
+</main>
+<script type="module" src="main.js"></script>
+</body>
+</html>
