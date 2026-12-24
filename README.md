@@ -2,7 +2,7 @@
 
 Your GitHub year is a mountain. Climb it.
 
-**[Play it](https://git-summit.vercel.app)**
+**[Play it](https://play-git-summit.vercel.app)**
 
 ![A climber leaping between blocks numbered with commit counts, up a snowy ridge](public/og.jpg)
 
